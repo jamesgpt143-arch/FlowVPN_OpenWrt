@@ -15,4 +15,15 @@ c = s:option(Value, "custom_sni", translate("Custom SNI"))
 c:depends("payload", "Custom")
 c.placeholder = "Ilagay ang sariling SNI dito..."
 
+adv = m:section(TypedSection, "flowvpn", translate("Advanced Settings"))
+adv.anonymous = true
+
+udp = adv:option(Flag, "block_udp", translate("Block UDP (Disable QUIC)"))
+udp.rmempty = false
+udp.description = translate("Force YouTube/Facebook to use TCP so they can be bypassed.")
+
+ads = adv:option(Flag, "block_ads", translate("Block Ads (AdGuard DNS)"))
+ads.rmempty = false
+ads.description = translate("Block annoying ads across your entire network.")
+
 return m
