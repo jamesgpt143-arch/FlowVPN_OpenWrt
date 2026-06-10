@@ -8,6 +8,17 @@ echo "======================================"
 echo "    Installing FlowVPN for OpenWrt    "
 echo "======================================"
 
+echo "[0/4] Checking router architecture..."
+if ! opkg print-architecture | grep -q "mipsel_24kc"; then
+    echo "=========================================================="
+    echo "  ERROR: INCOMPATIBLE ROUTER ARCHITECTURE"
+    echo "  This version of FlowVPN is strictly for MediaTek MT7621"
+    echo "  (mipsel_24kc) routers like JCG Q20. Installation aborted"
+    echo "  to prevent breaking your internet connection."
+    echo "=========================================================="
+    exit 1
+fi
+
 echo "[1/4] Creating directories..."
 mkdir -p /usr/lib/lua/luci/controller
 mkdir -p /usr/lib/lua/luci/model/cbi
