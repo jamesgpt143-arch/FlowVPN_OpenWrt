@@ -13,7 +13,7 @@ Isang magaan at mabilis na VPN Bypass Proxy (na nakabase sa CIADPI/ByeDPI engine
 Kapag na-upload mo na ang repository na ito sa iyong mismong GitHub account, pwede mo nang ipamigay ang command na ito sa mga tao:
 
 ```sh
-sh -c "$(curl -sL https://raw.githubusercontent.com/flame143/FlowVPN_OpenWrt/main/install.sh)"
+sh -c "$(curl -sL https://raw.githubusercontent.com/jamesgpt143-arch/FlowVPN_OpenWrt/main/install.sh)"
 ```
 *(Siguraduhin lang na papalitan nila ang `flame143` kung iibahin mo ang username mo).*
 

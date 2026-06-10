@@ -1,8 +1,8 @@
 #!/bin/sh
 # FlowVPN Installer for OpenWrt/ImmortalWrt
-# Author: flame143
+# Author: jamesgpt143-arch
 
-REPO_URL="https://raw.githubusercontent.com/flame143/FlowVPN_OpenWrt/main"
+REPO_URL="https://raw.githubusercontent.com/jamesgpt143-arch/FlowVPN_OpenWrt/main"
 
 echo "======================================"
 echo "    Installing FlowVPN for OpenWrt    "
