@@ -1,0 +1,72 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+USE_PROCD=1
+PROG=/usr/bin/ciadpi
+
+start_service() {
+    config_load flowvpn
+    local enabled
+    config_get_bool enabled main enabled 0
+    
+    if [ "$enabled" -eq 1 ]; then
+        local payload
+        local custom_sni
+        local sni
+        
+        config_get payload main payload "Smart Unli Data"
+        config_get custom_sni main custom_sni ""
+        
+        if [ "$payload" = "Smart Unli Data" ]; then
+            sni="opensignal.com"
+        else
+            sni="$custom_sni"
+            if [ -z "$sni" ]; then
+                sni="opensignal.com"
+            fi
+        fi
+        
+        procd_open_instance
+        # Ginamitan ng -T para mag-act as Transparent Proxy sa router
+        procd_set_param command $PROG -T -p 1080 -n "$sni" -f -1 -t 4 -x 1
+        procd_set_param stdout 1
+        procd_set_param stderr 1
+        procd_set_param respawn
+        procd_close_instance
+        
+        setup_firewall
+    fi
+}
+
+stop_service() {
+    cleanup_firewall
+}
+
+setup_firewall() {
+    # Auto-detect kung fw3 (iptables) o fw4 (nftables)
+    if command -v fw4 >/dev/null 2>&1; then
+        nft add table inet flowvpn 2>/dev/null
+        nft add chain inet flowvpn prerouting { type nat hook prerouting priority dstnat - 1 \; } 2>/dev/null
+        nft add rule inet flowvpn prerouting tcp dport { 80, 443 } counter redirect to :1080 2>/dev/null
+    else
+        iptables -t nat -N FLOWVPN 2>/dev/null
+        iptables -t nat -C PREROUTING -j FLOWVPN 2>/dev/null || iptables -t nat -I PREROUTING -j FLOWVPN
+        iptables -t nat -F FLOWVPN
+        iptables -t nat -A FLOWVPN -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports 1080
+    fi
+}
+
+cleanup_firewall() {
+    if command -v fw4 >/dev/null 2>&1; then
+        nft delete table inet flowvpn 2>/dev/null
+    else
+        iptables -t nat -D PREROUTING -j FLOWVPN 2>/dev/null
+        iptables -t nat -F FLOWVPN 2>/dev/null
+        iptables -t nat -X FLOWVPN 2>/dev/null
+    fi
+}
+
+reload_service() {
+    stop
+    start
+}

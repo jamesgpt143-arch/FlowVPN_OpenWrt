@@ -1,0 +1,4 @@
+config flowvpn 'main'
+	option enabled '0'
+	option payload 'Smart Unli Data'
+	option custom_sni ''
