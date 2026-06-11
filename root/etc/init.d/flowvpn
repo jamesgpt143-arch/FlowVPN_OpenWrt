@@ -2,7 +2,7 @@
 
 START=99
 USE_PROCD=1
-PROG=/usr/bin/ciadpi
+PROG=/usr/bin/nfqws
 
 start_service() {
     config_load flowvpn
@@ -31,8 +31,8 @@ start_service() {
         fi
         
         procd_open_instance
-        # Hindi na kailangan ng -T dahil automatic Transparent mode kapag iptables/nftables redirect
-        procd_set_param command $PROG -p 1080 -n "$sni" -f -1 -t 4 -x 1
+        # Gagamit na tayo ng Zapret nfqws imbes na ciadpi
+        procd_set_param command $PROG --qnum=200 --dpi-desync=fake --dpi-desync-ttl=4 --dpi-desync-fake-tls-mod=sni="$sni"
         procd_set_param stdout 1
         procd_set_param stderr 1
         procd_set_param respawn
@@ -50,40 +50,44 @@ setup_firewall() {
     local block_udp="$1"
     local block_ads="$2"
 
-    # Auto-detect kung fw3 (iptables) o fw4 (nftables)
     if command -v fw4 >/dev/null 2>&1; then
         nft add table inet flowvpn 2>/dev/null
-        nft add chain inet flowvpn prerouting { type nat hook prerouting priority dstnat - 1 \; } 2>/dev/null
-        nft add rule inet flowvpn prerouting tcp dport { 80, 443 } counter redirect to 1080 2>/dev/null
+        nft add chain inet flowvpn forward_nfq { type filter hook forward priority filter - 1 \; } 2>/dev/null
+        nft add rule inet flowvpn forward_nfq tcp dport { 80, 443 } counter queue num 200 bypass 2>/dev/null
         
+        nft add chain inet flowvpn output_nfq { type filter hook output priority filter - 1 \; } 2>/dev/null
+        nft add rule inet flowvpn output_nfq tcp dport { 80, 443 } counter queue num 200 bypass 2>/dev/null
+        
+        if [ "$block_udp" -eq 1 ]; then
+            nft add rule inet flowvpn forward_nfq udp dport 443 counter drop 2>/dev/null
+            nft add rule inet flowvpn output_nfq udp dport 443 counter drop 2>/dev/null
+        else
+            nft add rule inet flowvpn forward_nfq udp dport 443 counter queue num 200 bypass 2>/dev/null
+            nft add rule inet flowvpn output_nfq udp dport 443 counter queue num 200 bypass 2>/dev/null
+        fi
+
         if [ "$block_ads" -eq 1 ]; then
+            nft add chain inet flowvpn prerouting { type nat hook prerouting priority dstnat - 1 \; } 2>/dev/null
             nft add rule inet flowvpn prerouting udp dport 53 counter dnat to 94.140.14.14:53 2>/dev/null
             nft add rule inet flowvpn prerouting tcp dport 53 counter dnat to 94.140.14.14:53 2>/dev/null
         fi
+    else
+        iptables -t mangle -N FLOWVPN 2>/dev/null
+        iptables -t mangle -C FORWARD -j FLOWVPN 2>/dev/null || iptables -t mangle -I FORWARD -j FLOWVPN
+        iptables -t mangle -C OUTPUT -j FLOWVPN 2>/dev/null || iptables -t mangle -I OUTPUT -j FLOWVPN
+        iptables -t mangle -F FLOWVPN
+        
+        iptables -t mangle -A FLOWVPN -p tcp -m multiport --dports 80,443 -j NFQUEUE --queue-num 200 --queue-bypass
         
         if [ "$block_udp" -eq 1 ]; then
-            nft add chain inet flowvpn input_filter { type filter hook input priority filter - 1 \; } 2>/dev/null
-            nft add rule inet flowvpn input_filter udp dport 443 counter drop 2>/dev/null
-            nft add chain inet flowvpn forward_filter { type filter hook forward priority filter - 1 \; } 2>/dev/null
-            nft add rule inet flowvpn forward_filter udp dport 443 counter drop 2>/dev/null
+            iptables -t mangle -A FLOWVPN -p udp --dport 443 -j DROP
+        else
+            iptables -t mangle -A FLOWVPN -p udp --dport 443 -j NFQUEUE --queue-num 200 --queue-bypass
         fi
-    else
-        iptables -t nat -N FLOWVPN 2>/dev/null
-        iptables -t nat -C PREROUTING -j FLOWVPN 2>/dev/null || iptables -t nat -I PREROUTING -j FLOWVPN
-        iptables -t nat -F FLOWVPN
-        iptables -t nat -A FLOWVPN -p tcp -m multiport --dports 80,443 -j REDIRECT --to-ports 1080
         
         if [ "$block_ads" -eq 1 ]; then
-            iptables -t nat -A FLOWVPN -p udp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
-            iptables -t nat -A FLOWVPN -p tcp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
-        fi
-        
-        if [ "$block_udp" -eq 1 ]; then
-            iptables -N FLOWVPN_FILTER 2>/dev/null
-            iptables -C FORWARD -j FLOWVPN_FILTER 2>/dev/null || iptables -I FORWARD -j FLOWVPN_FILTER
-            iptables -C INPUT -j FLOWVPN_FILTER 2>/dev/null || iptables -I INPUT -j FLOWVPN_FILTER
-            iptables -F FLOWVPN_FILTER
-            iptables -A FLOWVPN_FILTER -p udp --dport 443 -j DROP
+            iptables -t nat -A PREROUTING -p udp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
+            iptables -t nat -A PREROUTING -p tcp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
         fi
     fi
 }
@@ -92,14 +96,13 @@ cleanup_firewall() {
     if command -v fw4 >/dev/null 2>&1; then
         nft delete table inet flowvpn 2>/dev/null
     else
-        iptables -t nat -D PREROUTING -j FLOWVPN 2>/dev/null
-        iptables -t nat -F FLOWVPN 2>/dev/null
-        iptables -t nat -X FLOWVPN 2>/dev/null
+        iptables -t mangle -D FORWARD -j FLOWVPN 2>/dev/null
+        iptables -t mangle -D OUTPUT -j FLOWVPN 2>/dev/null
+        iptables -t mangle -F FLOWVPN 2>/dev/null
+        iptables -t mangle -X FLOWVPN 2>/dev/null
         
-        iptables -D FORWARD -j FLOWVPN_FILTER 2>/dev/null
-        iptables -D INPUT -j FLOWVPN_FILTER 2>/dev/null
-        iptables -F FLOWVPN_FILTER 2>/dev/null
-        iptables -X FLOWVPN_FILTER 2>/dev/null
+        iptables -t nat -D PREROUTING -p udp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
+        iptables -t nat -D PREROUTING -p tcp --dport 53 -j DNAT --to-destination 94.140.14.14:53 2>/dev/null
     fi
 }
 
